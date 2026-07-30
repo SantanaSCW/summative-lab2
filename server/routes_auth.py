@@ -1,0 +1,49 @@
+from flask import Blueprint, request, jsonify
+from server.config import db
+from server.models import User
+from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity
+
+auth_bp = Blueprint('auth', __name__)
+
+@auth_bp.route('/signup', methods=['POST'])
+def signup():
+    data = request.get_json() or {}
+    username = data.get('username')
+    password = data.get('password')
+    
+    if not username or not password:
+        return jsonify({"error": "Username and password required"}), 400
+        
+    if User.query.filter_by(username=username).first():
+        return jsonify({"error": "Username already exists"}), 422
+        
+    new_user = User(username=username)
+    new_user.password_hash = password
+    
+    db.session.add(new_user)
+    db.session.commit()
+    
+    access_token = create_access_token(identity=str(new_user.id))
+    return jsonify({"user": new_user.to_dict(), "token": access_token}), 201
+
+@auth_bp.route('/login', methods=['POST'])
+def login():
+    data = request.get_json() or {}
+    username = data.get('username')
+    password = data.get('password')
+    
+    user = User.query.filter_by(username=username).first()
+    if not user or not user.authenticate(password):
+        return jsonify({"error": "Invalid credentials"}), 401
+        
+    access_token = create_access_token(identity=str(user.id))
+    return jsonify({"user": user.to_dict(), "token": access_token}), 200
+
+@auth_bp.route('/me', methods=['GET'])
+@jwt_required()
+def check_session():
+    current_user_id = get_jwt_identity()
+    user = User.query.get(current_user_id)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    return jsonify(user.to_dict()), 200
